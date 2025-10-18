@@ -1,0 +1,70 @@
+apiVersion: numaflow.numaproj.io/v1alpha1
+kind: Pipeline
+metadata:
+  name: simple-pipeline
+spec:
+  vertices:
+    - name: in
+      scale:
+        min: 1
+      source:
+        http: 
+          service: true
+    - name: split
+      scale:
+        min: 1
+      limits:
+        readBatchSize: 1
+      udf:
+        container:
+          image: localhost/splitter:latest
+          imagePullPolicy: Never
+          env:
+            - name: PYTHONDEBUG
+              value: "true"
+            - name: FRAME_SKIP_INTERVAL
+              value: "1"
+    - name: yolov8
+      scale:
+        min: 1
+        max: 2
+      udf:
+        container:
+          image: localhost/yolo:latest
+          imagePullPolicy: Never
+          env:
+            - name: PYTHONDEBUG
+              value: "true"
+    - name: compile
+      scale:
+        min: 1
+      udf:
+        groupBy:
+          keyed: true
+          window:
+            fixed:
+              length: 5m
+          storage:
+            persistentVolumeClaim:
+              volumeSize: 1Gi
+              accessMode: ReadWriteOnce
+        container:
+          image: localhost/compiler:latest
+          imagePullPolicy: Never
+          env:
+            - name: PYTHONDEBUG
+              value: "true"
+    - name: out
+      scale:
+        min: 1
+      sink:
+        log: {}
+  edges:
+    - from: in
+      to: split
+    - from: split
+      to: yolov8
+    - from: yolov8
+      to: compile
+    - from: compile
+      to: out
